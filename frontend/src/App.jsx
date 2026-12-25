@@ -1,17 +1,25 @@
 import React from "react";
 import { Routes, Route } from "react-router-dom";
+
 import Sidebar from "./components/Sidebar.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import PredictReview from "./pages/PredictReview.jsx";
 import UploadReviews from "./pages/UploadReviews.jsx";
 import Recommendations from "./pages/Recommendations.jsx";
+import Products from "./pages/Products.jsx";
+import ProductRecommendations from "./pages/ProductRecommendations.jsx";
+
 import Login from "./pages/Login.jsx";
 import Signup from "./pages/Signup.jsx";
 import UserHome from "./pages/UserHome.jsx";
 import AccessDenied from "./pages/AccessDenied.jsx";
-import { AdminRoute, ProtectedRoute, GuestRoute } from "./components/RouteGuards.jsx";
 
-/** Shared shell (sidebar + content area) for any signed-in page. */
+import {
+  AdminRoute,
+  ProtectedRoute,
+  GuestRoute,
+} from "./components/RouteGuards.jsx";
+
 function AppShell({ children }) {
   return (
     <div className="flex h-screen overflow-hidden">
@@ -24,7 +32,7 @@ function AppShell({ children }) {
 export default function App() {
   return (
     <Routes>
-      {/* Public routes -- redirect away if already signed in */}
+      {/* Public routes */}
       <Route
         path="/login"
         element={
@@ -33,6 +41,7 @@ export default function App() {
           </GuestRoute>
         }
       />
+
       <Route
         path="/signup"
         element={
@@ -42,7 +51,7 @@ export default function App() {
         }
       />
 
-      {/* Any authenticated user */}
+      {/* Authenticated routes */}
       <Route
         path="/access-denied"
         element={
@@ -51,6 +60,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+
       <Route
         path="/home"
         element={
@@ -62,7 +72,30 @@ export default function App() {
         }
       />
 
-      {/* Admin-only analytics area */}
+      {/* Product features available to both User and Admin */}
+      <Route
+        path="/products"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <Products />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/products/recommendations"
+        element={
+          <ProtectedRoute>
+            <AppShell>
+              <ProductRecommendations />
+            </AppShell>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Admin-only features */}
       <Route
         path="/"
         element={
@@ -73,6 +106,7 @@ export default function App() {
           </AdminRoute>
         }
       />
+
       <Route
         path="/predict"
         element={
@@ -83,6 +117,7 @@ export default function App() {
           </AdminRoute>
         }
       />
+
       <Route
         path="/upload"
         element={
@@ -93,6 +128,7 @@ export default function App() {
           </AdminRoute>
         }
       />
+
       <Route
         path="/recommendations"
         element={

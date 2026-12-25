@@ -84,6 +84,9 @@ class UploadResponse(BaseModel):
     inserted: int
     skipped: int
     sentiment_breakdown: dict
+    new_products: int = 0
+    category_conflicts: List[str] = []
+    row_errors: List[str] = []
 
 
 # ---------------------------------------------------------------------------
@@ -151,3 +154,56 @@ class RecommendationsResponse(BaseModel):
     executive_summary: str
     recommendations: List[str]
     generated_at: datetime
+# ---------------------------------------------------------
+# Product Recommendation Schemas
+# ---------------------------------------------------------
+
+class ProductRecommendationOut(BaseModel):
+    product_id: int
+    product_name: str
+    category: Optional[str] = None
+    brand: Optional[str] = None
+
+    review_count: int
+    average_rating: float
+    bayesian_rating: float
+
+    positive_count: int
+    negative_count: int
+    neutral_count: int
+
+    positive_percentage: float
+    negative_percentage: float
+    neutral_percentage: float
+
+    review_confidence: float
+    recommendation_score: float
+    explanation: str
+
+
+class ProductRecommendationsResponse(BaseModel):
+    total: int
+    category: Optional[str] = None
+    recommendations: List[ProductRecommendationOut]
+# ---------------------------------------------------------
+# Product Catalogue Schemas
+# ---------------------------------------------------------
+
+class ProductOut(BaseModel):
+    product_id: int
+    product_name: str
+    category: Optional[str] = None
+    brand: Optional[str] = None
+
+    review_count: int
+    average_rating: float
+
+    positive_percentage: float
+    negative_percentage: float
+    neutral_percentage: float
+
+
+class ProductsResponse(BaseModel):
+    total: int
+    categories: List[str]
+    products: List[ProductOut]

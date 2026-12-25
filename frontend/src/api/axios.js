@@ -27,7 +27,6 @@ api.interceptors.response.use(
     if (error?.response?.status === 401) {
       localStorage.removeItem("pulseboard_token");
       setAuthToken(null);
-
       window.dispatchEvent(new Event("auth:unauthorized"));
     }
 
@@ -56,7 +55,16 @@ export const endpoints = {
     }),
 
   dashboard: () => api.get("/dashboard"),
+
+  // Existing Admin business recommendations.
   recommendations: () => api.get("/recommendations"),
+
+  // Product catalogue for authenticated users.
+  products: (params = {}) => api.get("/products", { params }),
+
+  // Sentiment-based product recommendations.
+  productRecommendations: (params = {}) =>
+    api.get("/products/recommendations", { params }),
 };
 
 export default api;

@@ -1,24 +1,64 @@
+
 import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import Base, engine
-from app import models  # noqa: F401 -- ensures models are registered before create_all
-from app.routers import predict, upload, dashboard, recommendations, health, auth
+from app import models  # noqa: F401
 
-
-# Create tables on startup (fine for an MVP/SQLite; swap for Alembic later)
-Base.metadata.create_all(bind=engine)
-
-app = FastAPI(
-    title="Customer Review & Rating Analysis API",
-    description="MVP backend serving sentiment predictions, uploads, dashboard KPIs and business recommendations.",
-    version="1.0.0",
+from app.routers import (
+    predict,
+    upload,
+    dashboard,
+    recommendations,
+    health,
+    auth,
+    products,
 )
 
-origins_env = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
-origins = [o.strip() for o in origins_env.split(",") if o.strip()]
+
+# ---------------------------------------------------------
+# Database initialization
+# ---------------------------------------------------------
+
+# Creates newly introduced tables without deleting existing data.
+Base.metadata.create_all(bind=engine)
+
+
+# ---------------------------------------------------------
+# FastAPI application
+# ---------------------------------------------------------
+
+app = FastAPI(
+    title="Sentiment-Based Product Recommendation System",
+    description=(
+        "A product recommendation platform powered by "
+        "customer review sentiment analysis, Bayesian rating "
+        "and review-based ranking."
+    ),
+    version="2.0.0",
+)
+
+
+# ---------------------------------------------------------
+# CORS configuration
+# ---------------------------------------------------------
+
+default_origins = (
+    "http://localhost:5173,"
+    "http://127.0.0.1:5173,"
+    "http://localhost:5174,"
+    "http://127.0.0.1:5174"
+)
+
+origins_env = os.getenv("CORS_ORIGINS", default_origins)
+
+origins = [
+    origin.strip()
+    for origin in origins_env.split(",")
+    if origin.strip()
+]
 
 app.add_middleware(
     CORSMiddleware,
@@ -28,18 +68,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# ---------------------------------------------------------
+# API router registration
+# ---------------------------------------------------------
+
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(predict.router)
 app.include_router(upload.router)
 app.include_router(dashboard.router)
+
+# Administrator business recommendations.
 app.include_router(recommendations.router)
 
+# Product catalogue and recommendations.
+app.include_router(products.router)
+
+
+# ---------------------------------------------------------
+# Root endpoint
+# ---------------------------------------------------------
 
 @app.get("/")
 def root():
     return {
-        "message": "Customer Review & Rating Analysis API",
+        "message": "Sentiment-Based Product Recommendation System",
+        "version": "2.0.0",
         "docs": "/docs",
         "endpoints": [
             "/health",
@@ -51,5 +106,7 @@ def root():
             "/upload",
             "/dashboard",
             "/recommendations",
+            "/products",
+            "/products/recommendations",
         ],
     }

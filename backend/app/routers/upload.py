@@ -1,5 +1,8 @@
 from datetime import datetime
 from io import BytesIO
+import hashlib
+import json
+import re
 
 import pandas as pd
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
@@ -10,147 +13,431 @@ from app import models, schemas
 from app.services.ml_service import predict_new_review
 from app.security import require_admin
 
-router = APIRouter(tags=["upload"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    tags=["upload"],
+    dependencies=[Depends(require_admin)]
+)
 
-REQUIRED_COLUMN_CANDIDATES = ["review_text", "review", "text", "Review", "ReviewText"]
+MAX_FILE_SIZE = 20 * 1024 * 1024
+
+TEXT_COLUMNS = ["review_text", "review", "text", "Review", "ReviewText"]
+PRODUCT_COLUMNS = ["product_name", "Product", "ProductName"]
+CATEGORY_COLUMNS = ["category", "Category"]
+RATING_COLUMNS = ["rating", "Rating", "stars", "Stars"]
+CUSTOMER_COLUMNS = ["customer_name", "Customer", "CustomerName"]
+BRAND_COLUMNS = ["brand", "Brand"]
+REVIEW_ID_COLUMNS = ["review_id", "ReviewID", "id"]
 
 
-def _find_text_column(df: pd.DataFrame) -> str:
-    for candidate in REQUIRED_COLUMN_CANDIDATES:
+def normalize_text(value):
+    """Normalize text for consistent product matching."""
+    if value is None or pd.isna(value):
+        return ""
+
+    return re.sub(r"\s+", " ", str(value)).strip()
+
+
+def normalize_key(value):
+    """Case-insensitive comparison key."""
+    return normalize_text(value).casefold()
+
+
+def find_column(df, candidates):
+    """Find the first matching column."""
+    for candidate in candidates:
         if candidate in df.columns:
             return candidate
-    raise HTTPException(
-        status_code=400,
-        detail=(
-            "Could not find a review text column. Expected one of: "
-            + ", ".join(REQUIRED_COLUMN_CANDIDATES)
-        ),
+    return None
+
+
+def generate_source_key(product, category, rating, text, customer):
+    """Generate a stable fingerprint for an uploaded review."""
+
+    payload = {
+        "product": normalize_key(product),
+        "category": normalize_key(category),
+        "rating": rating,
+        "review_text": normalize_key(text),
+        "customer": normalize_key(customer),
+    }
+
+    raw = json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False
     )
 
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-@router.post("/upload", response_model=schemas.UploadResponse)
-async def upload_reviews(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    filename = (file.filename or "").lower()
+
+def get_or_create_product(db, name, category, brand):
+    """
+    Match products by normalized name.
+
+    Never create another product merely because its category
+    differs from an existing product's category.
+    """
+
+    normalized_name = normalize_key(name)
+
+    products = db.query(models.Product).all()
+
+    product = next(
+        (
+            item for item in products
+            if normalize_key(item.product_name) == normalized_name
+        ),
+        None
+    )
+
+    if product is None:
+        product = models.Product(
+            product_name=name,
+            category=category or "Uncategorized",
+            brand=brand or None
+        )
+
+        db.add(product)
+        db.flush()
+
+        return product, True, False
+
+    category_conflict = False
+
+    existing_category = normalize_key(product.category)
+    incoming_category = normalize_key(category)
+
+    if incoming_category:
+        if not existing_category or existing_category == "uncategorized":
+            product.category = category
+
+        elif existing_category != incoming_category:
+            category_conflict = True
+
+    if brand and not product.brand:
+        product.brand = brand
+
+    return product, False, category_conflict
+
+
+@router.post(
+    "/upload",
+    response_model=schemas.UploadResponse
+)
+async def upload_reviews(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+
+    filename = file.filename or ""
+    extension = filename.lower().rsplit(".", 1)[-1]
+
+    if extension not in {"csv", "xlsx", "xls"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a CSV, XLSX or XLS file."
+        )
+
     contents = await file.read()
 
+    if not contents:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is empty."
+        )
+
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="File size exceeds the 20 MB limit."
+        )
+
     try:
-        if filename.endswith(".csv"):
+        if extension == "csv":
             df = pd.read_csv(BytesIO(contents))
-        elif filename.endswith(".xlsx") or filename.endswith(".xls"):
-            df = pd.read_excel(BytesIO(contents))
         else:
-            raise HTTPException(
-                status_code=400, detail="Unsupported file type. Upload .csv or .xlsx"
-            )
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Could not parse file: {exc}")
+            df = pd.read_excel(BytesIO(contents))
+
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Unable to read the uploaded file. Check its format."
+        )
 
     if df.empty:
-        raise HTTPException(status_code=400, detail="Uploaded file has no rows")
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file contains no records."
+        )
 
-    text_col = _find_text_column(df)
-    rating_col = next((c for c in ["rating", "Rating", "stars", "Stars"] if c in df.columns), None)
-    product_col = next(
-        (c for c in ["product_name", "Product", "ProductName"] if c in df.columns), None
-    )
-    category_col = next(
-        (c for c in ["category", "Category"] if c in df.columns), None
-    )
-    customer_col = next(
-        (c for c in ["customer_name", "Customer", "CustomerName"] if c in df.columns), None
-    )
+    # Normalize column headers.
+    df.columns = [str(column).strip() for column in df.columns]
 
-    df = df.dropna(subset=[text_col]).drop_duplicates(subset=[text_col])
+    text_col = find_column(df, TEXT_COLUMNS)
+
+    if not text_col:
+        raise HTTPException(
+            status_code=400,
+            detail="Review text column is required."
+        )
+
+    product_col = find_column(df, PRODUCT_COLUMNS)
+    category_col = find_column(df, CATEGORY_COLUMNS)
+    rating_col = find_column(df, RATING_COLUMNS)
+    customer_col = find_column(df, CUSTOMER_COLUMNS)
+    brand_col = find_column(df, BRAND_COLUMNS)
+    review_id_col = find_column(df, REVIEW_ID_COLUMNS)
 
     inserted = 0
     skipped = 0
-    breakdown = {"Positive": 0, "Negative": 0, "Neutral": 0}
+    new_products = 0
 
-    # Simple in-memory caches to avoid duplicate customer/product rows within one upload
+    breakdown = {
+        "Positive": 0,
+        "Negative": 0,
+        "Neutral": 0
+    }
+
+    category_conflicts = []
+    row_errors = []
+
     product_cache = {}
     customer_cache = {}
 
-    for _, row in df.iterrows():
-        text = str(row[text_col]).strip()
-        if not text or text.lower() == "nan":
-            skipped += 1
-            continue
+    try:
 
-        pname = None
-        category = None
-        if category_col and pd.notna(row.get(category_col)):
-            category = str(row[category_col]).strip()
+        for row_number, (_, row) in enumerate(df.iterrows(), start=2):
 
-        product_id = None
-        if product_col and pd.notna(row.get(product_col)):
-            pname = str(row[product_col]).strip()
-            if pname not in product_cache:
-                product = (
-                    db.query(models.Product)
-                    .filter(models.Product.product_name == pname)
-                    .first()
+            review_text = normalize_text(row.get(text_col))
+
+            if not review_text:
+                skipped += 1
+                continue
+
+            product_name = (
+                normalize_text(row.get(product_col))
+                if product_col else ""
+            )
+
+            category = (
+                normalize_text(row.get(category_col))
+                if category_col else ""
+            )
+
+            brand = (
+                normalize_text(row.get(brand_col))
+                if brand_col else ""
+            )
+
+            customer_name = (
+                normalize_text(row.get(customer_col))
+                if customer_col else ""
+            )
+
+            # Validate ratings.
+            rating = None
+
+            if rating_col and pd.notna(row.get(rating_col)):
+                try:
+                    rating_value = float(row[rating_col])
+
+                    if not rating_value.is_integer():
+                        raise ValueError()
+
+                    rating = int(rating_value)
+
+                    if rating < 1 or rating > 5:
+                        raise ValueError()
+
+                except (ValueError, TypeError):
+                    skipped += 1
+                    row_errors.append(
+                        f"Row {row_number}: Rating must be an integer from 1 to 5."
+                    )
+                    continue
+
+            # Find or create product.
+            product = None
+
+            if product_name:
+
+                product_key = normalize_key(product_name)
+
+                if product_key not in product_cache:
+
+                    product, created, conflict = get_or_create_product(
+                        db,
+                        product_name,
+                        category,
+                        brand
+                    )
+
+                    product_cache[product_key] = product
+
+                    if created:
+                        new_products += 1
+
+                    if conflict:
+                        category_conflicts.append(
+                            f"{product_name}: existing category "
+                            f"'{product.category}', uploaded category "
+                            f"'{category}'. Existing category retained."
+                        )
+
+                else:
+                    product = product_cache[product_key]
+
+                    if (
+                        category
+                        and normalize_key(product.category)
+                        not in {"", "uncategorized", normalize_key(category)}
+                    ):
+                        message = (
+                            f"{product_name}: existing category "
+                            f"'{product.category}', uploaded category "
+                            f"'{category}'. Existing category retained."
+                        )
+
+                        if message not in category_conflicts:
+                            category_conflicts.append(message)
+
+            # Find or create customer.
+            customer = None
+
+            if customer_name:
+
+                customer_key = normalize_key(customer_name)
+
+                if customer_key not in customer_cache:
+
+                    customer = (
+                        db.query(models.Customer)
+                        .filter(
+                            models.Customer.customer_name.ilike(
+                                customer_name
+                            )
+                        )
+                        .first()
+                    )
+
+                    if customer is None:
+                        customer = models.Customer(
+                            customer_name=customer_name
+                        )
+
+                        db.add(customer)
+                        db.flush()
+
+                    customer_cache[customer_key] = customer
+
+                else:
+                    customer = customer_cache[customer_key]
+
+            product_id = product.product_id if product else None
+            customer_id = customer.customer_id if customer else None
+
+            # Generate a stable key for duplicate detection.
+            source_key = generate_source_key(
+                product_name,
+                category,
+                rating,
+                review_text,
+                customer_name
+            )
+
+            existing_import = (
+                db.query(models.ImportedReview)
+                .filter(
+                    models.ImportedReview.source_key == source_key
                 )
-                if not product:
-                    product = models.Product(product_name=pname, category=category)
-                    db.add(product)
-                    db.flush()
-                elif category and not product.category:
-                    product.category = category
-                product_cache[pname] = product.product_id
-            product_id = product_cache[pname]
+                .first()
+            )
 
-        customer_id = None
-        if customer_col and pd.notna(row.get(customer_col)):
-            cname = str(row[customer_col]).strip()
-            if cname not in customer_cache:
-                customer = (
-                    db.query(models.Customer)
-                    .filter(models.Customer.customer_name == cname)
-                    .first()
+            if existing_import:
+                skipped += 1
+                continue
+
+            # Also check existing reviews that predate upload tracking.
+            duplicate_query = db.query(models.Review).filter(
+                models.Review.product_id == product_id,
+                models.Review.review_text == review_text,
+                models.Review.rating == rating
+            )
+
+            if customer_id is not None:
+                duplicate_query = duplicate_query.filter(
+                    models.Review.customer_id == customer_id
                 )
-                if not customer:
-                    customer = models.Customer(customer_name=cname)
-                    db.add(customer)
-                    db.flush()
-                customer_cache[cname] = customer.customer_id
-            customer_id = customer_cache[cname]
+            else:
+                duplicate_query = duplicate_query.filter(
+                    models.Review.customer_id.is_(None)
+                )
 
-        rating_val = None
-        if rating_col and pd.notna(row.get(rating_col)):
-            try:
-                rating_val = int(row[rating_col])
-            except (ValueError, TypeError):
-                rating_val = None
+            if duplicate_query.first():
+                skipped += 1
+                continue
 
-        review = models.Review(
-            customer_id=customer_id,
-            product_id=product_id,
-            review_text=text,
-            rating=rating_val,
-            review_date=datetime.utcnow(),
+            review = models.Review(
+                customer_id=customer_id,
+                product_id=product_id,
+                review_text=review_text,
+                rating=rating,
+                review_date=datetime.utcnow()
+            )
+
+            db.add(review)
+            db.flush()
+
+            label, polarity, cleaned = predict_new_review(
+                review_text,
+                product_name=product_name or "",
+                category=category or ""
+            )
+
+            result = models.SentimentResult(
+                review_id=review.review_id,
+                cleaned_text=cleaned,
+                sentiment_label=label,
+                polarity_score=polarity
+            )
+
+            db.add(result)
+
+            source_review_id = None
+
+            if review_id_col and pd.notna(row.get(review_id_col)):
+                try:
+                    source_review_id = int(float(row[review_id_col]))
+                except (ValueError, TypeError):
+                    source_review_id = None
+
+            imported = models.ImportedReview(
+                source_key=source_key,
+                source_review_id=source_review_id,
+                review_id=review.review_id,
+                source_filename=filename[:255] or "uploaded_file"
+            )
+
+            db.add(imported)
+
+            inserted += 1
+            breakdown[label] = breakdown.get(label, 0) + 1
+
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Upload failed. All changes were rolled back."
         )
-        db.add(review)
-        db.flush()
-
-        label, polarity, cleaned = predict_new_review(text, product_name=pname, category=category)
-        breakdown[label] = breakdown.get(label, 0) + 1
-
-        result = models.SentimentResult(
-            review_id=review.review_id,
-            cleaned_text=cleaned,
-            sentiment_label=label,
-            polarity_score=polarity,
-        )
-        db.add(result)
-        inserted += 1
-
-    db.commit()
 
     return schemas.UploadResponse(
         total_rows=int(len(df)),
         inserted=inserted,
         skipped=skipped,
         sentiment_breakdown=breakdown,
+        new_products=new_products,
+        category_conflicts=category_conflicts,
+        row_errors=row_errors
     )

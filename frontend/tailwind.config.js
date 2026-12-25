@@ -1,4 +1,3 @@
-/** @type {import('tailwindcss').Config} */
 export default {
   darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,jsx}"],
@@ -6,23 +5,23 @@ export default {
     extend: {
       colors: {
         base: {
-          bg: "#0B0F1A",
-          surface: "#111627",
-          border: "#1E2540",
+          bg: "rgb(var(--base-bg) / <alpha-value>)",
+          surface: "rgb(var(--base-surface) / <alpha-value>)",
+          border: "rgb(var(--base-border) / <alpha-value>)",
         },
         ink: {
-          primary: "#E7E9F5",
-          muted: "#8B92B2",
-          faint: "#585F7E",
+          primary: "rgb(var(--ink-primary) / <alpha-value>)",
+          muted: "rgb(var(--ink-muted) / <alpha-value>)",
+          faint: "rgb(var(--ink-faint) / <alpha-value>)",
         },
         accent: {
-          DEFAULT: "#7C5CFF",
-          soft: "#A78BFA",
+          DEFAULT: "#6366F1",
+          soft: "#818CF8",
         },
         sentiment: {
-          positive: "#34D399",
-          negative: "#FB7185",
-          neutral: "#FBBF24",
+          positive: "#10B981",
+          negative: "#F43F5E",
+          neutral: "#F59E0B",
         },
       },
       fontFamily: {
@@ -31,8 +30,8 @@ export default {
         mono: ["'JetBrains Mono'", "monospace"],
       },
       boxShadow: {
-        glass: "0 8px 32px 0 rgba(0, 0, 0, 0.35)",
-        glow: "0 0 24px 0 rgba(124, 92, 255, 0.25)",
+        glass: "0 8px 32px rgba(15,23,42,0.08)",
+        glow: "0 0 24px rgba(99,102,241,0.18)",
       },
       backdropBlur: {
         xs: "2px",

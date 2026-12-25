@@ -1,11 +1,10 @@
-
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional, cast
 
 from dotenv import load_dotenv
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
@@ -55,12 +54,12 @@ pwd_context = CryptContext(
 
 
 # ---------------------------------------------------------------------------
-# OAuth2 Configuration
+# HTTP Bearer Authentication
 # ---------------------------------------------------------------------------
 
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/auth/login",
+bearer_scheme = HTTPBearer(
     auto_error=False,
+    scheme_name="BearerAuth",
 )
 
 
@@ -133,15 +132,20 @@ credentials_exception = HTTPException(
 # ---------------------------------------------------------------------------
 
 def get_current_user(
-    token: Optional[str] = Depends(oauth2_scheme),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(
+        bearer_scheme
+    ),
     db: Session = Depends(get_db),
 ) -> models.User:
 
-    if not token:
+    if credentials is None:
+        raise credentials_exception
+
+    if credentials.scheme.lower() != "bearer":
         raise credentials_exception
 
     try:
-        payload = decode_access_token(token)
+        payload = decode_access_token(credentials.credentials)
 
         user_id = payload.get("sub")
 

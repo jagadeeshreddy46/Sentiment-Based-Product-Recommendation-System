@@ -1,37 +1,49 @@
+/* stylelint-disable at-rule-no-unknown -- Tailwind CSS directives */
+/* stylelint-disable-next-line at-rule-no-unknown */
 @tailwind base;
+/* stylelint-disable-next-line at-rule-no-unknown */
 @tailwind components;
+/* stylelint-disable-next-line at-rule-no-unknown */
 @tailwind utilities;
+/* stylelint-enable at-rule-no-unknown */
+
+:root {
+  --base-bg: 248 250 252;
+  --base-surface: 255 255 255;
+  --base-border: 226 232 240;
+
+  --ink-primary: 15 23 42;
+  --ink-muted: 100 116 139;
+  --ink-faint: 148 163 184;
+}
+
+.dark {
+  --base-bg: 11 15 26;
+  --base-surface: 17 24 39;
+  --base-border: 40 49 70;
+
+  --ink-primary: 241 245 249;
+  --ink-muted: 148 163 184;
+  --ink-faint: 100 116 139;
+}
 
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
+  margin: 0;
 }
 
 body {
   @apply bg-base-bg text-ink-primary font-body antialiased;
-  background-image:
-    radial-gradient(circle at 15% 0%, rgba(124, 92, 255, 0.12), transparent 40%),
-    radial-gradient(circle at 85% 20%, rgba(52, 211, 153, 0.08), transparent 35%);
-  background-attachment: fixed;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-.light body,
-html:not(.dark) body {
-  @apply bg-white text-slate-800;
-  background-image: none;
-}
-
-/* Glassmorphism card */
 .glass {
-  @apply bg-base-surface/60 backdrop-blur-xs border border-base-border rounded-2xl shadow-glass;
+  @apply bg-base-surface border border-base-border rounded-2xl;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
 }
 
-html:not(.dark) .glass {
-  @apply bg-white border-slate-200 shadow-md;
-}
-
-/* Signature element: sentiment "pulse" bar used on KPI cards */
 .pulse-bar {
   position: relative;
   overflow: hidden;
@@ -42,7 +54,11 @@ html:not(.dark) .glass {
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
-  background: linear-gradient(180deg, var(--pulse-color, #7c5cff), transparent);
+  background: linear-gradient(
+    180deg,
+    var(--pulse-color, #6366f1),
+    transparent
+  );
 }
 
 .pulse-dot {
@@ -50,22 +66,33 @@ html:not(.dark) .glass {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
-  @apply bg-base-border rounded-full;
+  background: #94a3b8;
+  border-radius: 10px;
 }
 
-/* Focus visibility for accessibility */
+button,
+a,
+input,
+select,
+textarea {
+  transition: all 0.2s ease;
+}
+
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
-  outline: 2px solid #7c5cff;
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #6366f1;
   outline-offset: 2px;
 }
 
