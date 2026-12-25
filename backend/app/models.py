@@ -95,3 +95,29 @@ class SentimentResult(Base):
 
     review = relationship("Review", back_populates="sentiment_result")
     model = relationship("MLModel", back_populates="sentiment_results")
+class ImportedReview(Base):
+    """
+    Tracks reviews imported from external datasets.
+
+    source_key uniquely identifies the complete source row,
+    allowing safe and repeatable dataset imports.
+    """
+
+    __tablename__ = "imported_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    source_key = Column(String(64), unique=True, nullable=False, index=True)
+
+    source_review_id = Column(Integer, nullable=True)
+
+    review_id = Column(
+        Integer,
+        ForeignKey("reviews.review_id"),
+        unique=True,
+        nullable=False,
+    )
+
+    source_filename = Column(String(255), nullable=False)
+
+    imported_at = Column(DateTime, default=datetime.utcnow, nullable=False)
