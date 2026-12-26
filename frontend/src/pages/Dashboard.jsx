@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+
+import React, { useEffect, useState, useCallback } from "react";
 import { motion } from "framer-motion";
 import {
   BarChart,
@@ -12,14 +13,18 @@ import {
   ResponsiveContainer,
   Legend,
 } from "recharts";
+
 import Navbar from "../components/Navbar.jsx";
 import KPICard from "../components/KPICard.jsx";
 import Loader from "../components/Loader.jsx";
 import { endpoints } from "../api/axios.js";
+
 import {
   HiOutlineStar,
   HiOutlineFaceSmile,
   HiOutlineFaceFrown,
+  HiOutlineMinusCircle,
+  HiOutlineArrowPath,
 } from "react-icons/hi2";
 
 const fadeUp = {
@@ -27,45 +32,106 @@ const fadeUp = {
   show: { opacity: 1, y: 0 },
 };
 
+const tooltipStyle = {
+  background: "#111627",
+  border: "1px solid #1E2540",
+  borderRadius: 10,
+  fontSize: 12,
+  color: "#F1F5F9",
+};
+
 export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [lastUpdated, setLastUpdated] = useState(null);
 
-  useEffect(() => {
-    load();
-  }, []);
+  const load = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
 
-  async function load() {
-    setLoading(true);
     setError(null);
 
     try {
       const res = await endpoints.dashboard();
+
       setData(res.data);
+      setLastUpdated(new Date());
     } catch (err) {
       setError(
         err?.response?.data?.detail ||
-        "Could not reach the API. Make sure the backend is running on port 8000."
+          "Could not reach the API. Please check your connection."
       );
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const formatUpdatedTime = () => {
+    if (!lastUpdated) return "Not updated yet";
+
+    return lastUpdated.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
 
   return (
-    <div>
+    <div className="min-w-0 w-full">
       <Navbar
         title="Dashboard"
         subtitle="Live overview of customer sentiment across all reviews"
       />
 
-      <div className="p-6 md:p-8 space-y-8">
+      <div className="p-4 sm:p-5 md:p-8 space-y-6 md:space-y-8">
+        {/* Dashboard Header Actions */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p className="text-sm text-ink-muted">
+              Monitor customer feedback and business performance.
+            </p>
+
+            <p className="text-xs text-ink-faint mt-1">
+              Last updated: {formatUpdatedTime()}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => load(true)}
+            disabled={loading || refreshing}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-base-border bg-base-card text-sm font-medium text-ink-primary hover:border-accent transition disabled:opacity-50"
+          >
+            <HiOutlineArrowPath
+              className={`w-4 h-4 ${
+                refreshing ? "animate-spin" : ""
+              }`}
+            />
+            {refreshing ? "Refreshing..." : "Refresh Data"}
+          </button>
+        </div>
+
         {loading && <Loader label="Crunching the numbers..." />}
 
         {!loading && error && (
-          <div className="glass p-6 text-sentiment-negative text-sm">
+          <div className="glass p-5 sm:p-6 text-sentiment-negative text-sm rounded-xl">
             {error}
+
+            <button
+              onClick={() => load()}
+              className="block mt-3 text-accent font-medium hover:underline"
+            >
+              Try again
+            </button>
           </div>
         )}
 
@@ -76,7 +142,7 @@ export default function Dashboard() {
               variants={fadeUp}
               initial="hidden"
               animate="show"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+              className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4"
             >
               <KPICard
                 label="Total Reviews"
@@ -108,52 +174,87 @@ export default function Dashboard() {
                 tone="negative"
                 icon={HiOutlineFaceFrown}
               />
+
+              <KPICard
+                label="Neutral"
+                value={data.kpis.neutral_pct}
+                suffix="%"
+                tone="neutral"
+                icon={HiOutlineMinusCircle}
+              />
             </motion.div>
 
-            {/* Rating Distribution and Sentiment Trend */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="glass p-6">
-                <h2 className="font-display font-semibold mb-4">
-                  Rating Distribution
-                </h2>
+            {/* Charts */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
+              {/* Rating Distribution */}
+              <div className="glass p-4 sm:p-6 min-w-0">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-display font-semibold">
+                    Rating Distribution
+                  </h2>
+
+                  <span className="text-xs text-ink-faint">
+                    1–5 Stars
+                  </span>
+                </div>
 
                 <ResponsiveContainer width="100%" height={260}>
-                  <BarChart data={data.rating_distribution}>
+                  <BarChart
+                    data={data.rating_distribution}
+                    margin={{ top: 10, right: 8, left: -15, bottom: 0 }}
+                  >
                     <CartesianGrid
                       strokeDasharray="3 3"
                       stroke="#1E2540"
+                      vertical={false}
                     />
+
                     <XAxis
                       dataKey="rating"
                       stroke="#8B92B2"
                       fontSize={12}
+                      tickLine={false}
                     />
+
                     <YAxis
                       stroke="#8B92B2"
                       fontSize={12}
                       allowDecimals={false}
+                      tickLine={false}
                     />
+
                     <Tooltip
-                      contentStyle={{
-                        background: "#111627",
-                        border: "1px solid #1E2540",
-                        borderRadius: 8,
-                        fontSize: 12,
-                      }}
+                      contentStyle={tooltipStyle}
+                      cursor={{ fill: "rgba(124,92,255,0.08)" }}
+                      formatter={(value) => [
+                        `${value} reviews`,
+                        "Count",
+                      ]}
+                      labelFormatter={(label) => `${label} Star Rating`}
                     />
+
                     <Bar
                       dataKey="count"
+                      name="Reviews"
                       fill="#7C5CFF"
                       radius={[6, 6, 0, 0]}
+                      maxBarSize={55}
                     />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
 
-              <div className="glass p-6">
-                <h2 className="font-display font-semibold mb-4">
-                  Sentiment Trend
-                </h2>
+              {/* Sentiment Trend */}
+              <div className="glass p-4 sm:p-6 min-w-0">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-display font-semibold">
+                    Sentiment Trend
+                  </h2>
+
+                  <span className="text-xs text-ink-faint">
+                    Daily reviews
+                  </span>
+                </div>
 
                 {data.sentiment_trend.length === 0 ? (
                   <p className="text-sm text-ink-muted py-16 text-center">
@@ -161,48 +262,74 @@ export default function Dashboard() {
                   </p>
                 ) : (
                   <ResponsiveContainer width="100%" height={260}>
-                    <LineChart data={data.sentiment_trend}>
+                    <LineChart
+                      data={data.sentiment_trend}
+                      margin={{ top: 10, right: 8, left: -15, bottom: 0 }}
+                    >
                       <CartesianGrid
                         strokeDasharray="3 3"
                         stroke="#1E2540"
+                        vertical={false}
                       />
+
                       <XAxis
                         dataKey="date"
                         stroke="#8B92B2"
-                        fontSize={11}
+                        fontSize={10}
+                        tickLine={false}
+                        minTickGap={20}
                       />
+
                       <YAxis
                         stroke="#8B92B2"
-                        fontSize={12}
+                        fontSize={11}
                         allowDecimals={false}
+                        tickLine={false}
                       />
+
                       <Tooltip
-                        contentStyle={{
-                          background: "#111627",
-                          border: "1px solid #1E2540",
-                          borderRadius: 8,
-                          fontSize: 12,
+                        contentStyle={tooltipStyle}
+                        formatter={(value, name) => [
+                          `${value} reviews`,
+                          name.charAt(0).toUpperCase() + name.slice(1),
+                        ]}
+                      />
+
+                      <Legend
+                        wrapperStyle={{
+                          fontSize: 11,
+                          paddingTop: 12,
                         }}
                       />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
 
                       <Line
                         type="monotone"
                         dataKey="positive"
+                        name="Positive"
                         stroke="#34D399"
-                        strokeWidth={2}
+                        strokeWidth={2.5}
+                        dot={{ r: 3 }}
+                        activeDot={{ r: 6 }}
                       />
+
                       <Line
                         type="monotone"
                         dataKey="negative"
+                        name="Negative"
                         stroke="#FB7185"
-                        strokeWidth={2}
+                        strokeWidth={2.5}
+                        dot={{ r: 3 }}
+                        activeDot={{ r: 6 }}
                       />
+
                       <Line
                         type="monotone"
                         dataKey="neutral"
+                        name="Neutral"
                         stroke="#FBBF24"
-                        strokeWidth={2}
+                        strokeWidth={2.5}
+                        dot={{ r: 3 }}
+                        activeDot={{ r: 6 }}
                       />
                     </LineChart>
                   </ResponsiveContainer>
@@ -211,7 +338,7 @@ export default function Dashboard() {
             </div>
 
             {/* Word Cloud Panels */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
               <WordCloudPanel
                 title="Top Words in Positive Reviews"
                 words={data.top_positive_words}
@@ -226,19 +353,25 @@ export default function Dashboard() {
             </div>
 
             {/* Recent Reviews */}
-            <div className="glass p-6">
-              <h2 className="font-display font-semibold mb-4">
-                Recent Reviews
-              </h2>
+            <div className="glass p-4 sm:p-6 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+                <h2 className="font-display font-semibold">
+                  Recent Reviews
+                </h2>
+
+                <span className="text-xs text-ink-faint">
+                  Latest {data.recent_reviews.length} reviews
+                </span>
+              </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[600px] text-sm">
                   <thead>
                     <tr className="text-left text-ink-muted border-b border-base-border">
-                      <th className="py-2 pr-4 font-medium">Review</th>
-                      <th className="py-2 pr-4 font-medium">Product</th>
-                      <th className="py-2 pr-4 font-medium">Rating</th>
-                      <th className="py-2 pr-4 font-medium">Sentiment</th>
+                      <th className="py-3 pr-4 font-medium">Review</th>
+                      <th className="py-3 pr-4 font-medium">Product</th>
+                      <th className="py-3 pr-4 font-medium">Rating</th>
+                      <th className="py-3 pr-4 font-medium">Sentiment</th>
                     </tr>
                   </thead>
 
@@ -246,21 +379,21 @@ export default function Dashboard() {
                     {data.recent_reviews.map((r) => (
                       <tr
                         key={r.review_id}
-                        className="border-b border-base-border/50"
+                        className="border-b border-base-border/50 hover:bg-white/[0.02] transition"
                       >
-                        <td className="py-2.5 pr-4 max-w-md truncate text-ink-primary">
+                        <td className="py-3 pr-4 max-w-md truncate text-ink-primary">
                           {r.review_text}
                         </td>
 
-                        <td className="py-2.5 pr-4 text-ink-muted">
+                        <td className="py-3 pr-4 text-ink-muted">
                           {r.product_name || "—"}
                         </td>
 
-                        <td className="py-2.5 pr-4 text-ink-muted">
-                          {r.rating ? `${r.rating}★` : "—"}
+                        <td className="py-3 pr-4 text-ink-muted whitespace-nowrap">
+                          {r.rating ? `${r.rating} ★` : "—"}
                         </td>
 
-                        <td className="py-2.5 pr-4">
+                        <td className="py-3 pr-4">
                           <SentimentPill label={r.sentiment_label} />
                         </td>
                       </tr>
@@ -287,7 +420,7 @@ export default function Dashboard() {
   );
 }
 
-function WordCloudPanel({ title, words, tone }) {
+function WordCloudPanel({ title, words = [], tone }) {
   const color =
     tone === "positive"
       ? "text-sentiment-positive"
@@ -299,8 +432,10 @@ function WordCloudPanel({ title, words, tone }) {
       : "bg-sentiment-negative/10";
 
   return (
-    <div className="glass p-6">
-      <h2 className="font-display font-semibold mb-4">{title}</h2>
+    <div className="glass p-4 sm:p-6 min-w-0">
+      <h2 className="font-display font-semibold mb-4">
+        {title}
+      </h2>
 
       {words.length === 0 ? (
         <p className="text-sm text-ink-muted py-8 text-center">
@@ -338,7 +473,9 @@ function SentimentPill({ label }) {
 
   return (
     <span
-      className={`px-2.5 py-1 rounded-full text-xs font-medium ${styles[label] || "bg-base-border text-ink-muted"}`}
+      className={`px-2.5 py-1 rounded-full text-xs font-medium whitespace-nowrap ${
+        styles[label] || "bg-base-border text-ink-muted"
+      }`}
     >
       {label}
     </span>

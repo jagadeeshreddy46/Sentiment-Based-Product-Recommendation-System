@@ -57,7 +57,7 @@ export default function Login() {
             <HiOutlineSignal size={24} />
           </div>
           <h1 className="font-display text-2xl font-semibold tracking-tight">Welcome back</h1>
-          <p className="text-sm text-ink-muted mt-1">Sign in to PulseBoard to continue</p>
+          <p className="text-sm text-ink-muted mt-1">Sign in to SentimentAI to continue</p>
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="glass p-7 md:p-8 space-y-5">
@@ -80,9 +80,8 @@ export default function Login() {
                 value={form.email}
                 onChange={(e) => updateField("email", e.target.value)}
                 placeholder="you@example.com"
-                className={`w-full pl-11 pr-4 py-2.5 rounded-xl bg-base-bg/50 border text-sm text-ink-primary placeholder:text-ink-faint outline-none transition-colors ${
-                  errors.email ? "border-sentiment-negative" : "border-base-border focus:border-accent"
-                }`}
+                className={`w-full pl-11 pr-4 py-2.5 rounded-xl bg-base-bg/50 border text-sm text-ink-primary placeholder:text-ink-faint outline-none transition-colors ${errors.email ? "border-sentiment-negative" : "border-base-border focus:border-accent"
+                  }`}
               />
             </div>
             {errors.email && <p className="text-xs text-sentiment-negative mt-1.5">{errors.email}</p>}
@@ -101,9 +100,8 @@ export default function Login() {
                 value={form.password}
                 onChange={(e) => updateField("password", e.target.value)}
                 placeholder="••••••••"
-                className={`w-full pl-11 pr-11 py-2.5 rounded-xl bg-base-bg/50 border text-sm text-ink-primary placeholder:text-ink-faint outline-none transition-colors ${
-                  errors.password ? "border-sentiment-negative" : "border-base-border focus:border-accent"
-                }`}
+                className={`w-full pl-11 pr-11 py-2.5 rounded-xl bg-base-bg/50 border text-sm text-ink-primary placeholder:text-ink-faint outline-none transition-colors ${errors.password ? "border-sentiment-negative" : "border-base-border focus:border-accent"
+                  }`}
               />
               <button
                 type="button"
